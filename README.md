@@ -61,7 +61,7 @@ Both APKs are signed with one fixed project key committed at `app/warranty-keepe
 2. **Emulator UI journey:** Android API 36 on a Pixel 6 profile, running `connectedDebugAndroidTest`.
 3. **Publish release:** runs by itself after a green push to `main`. It checks whether the tag `v<version>` exists. If the tag exists, it publishes nothing and changes nothing. If the tag does not exist, it creates `v<version>` with both APKs and the release notes, then updates `android-latest` with the same two APKs.
 
-To publish a new version, bump `versionName` and `versionCode` in `app/build.gradle.kts`, update `CHANGELOG.md`, and push to `main`. No manual step is needed. A later push with the same version runs the checks but publishes nothing.
+To publish a new version, bump `versionName` and `versionCode` in `app/build.gradle.kts`, update `CHANGELOG.md`, and push to `main`. No manual step is needed. A later push with the same version runs the build and emulator checks, then the publish job finds the existing tag and skips both release steps, so nothing is published or changed.
 
 ## Build locally
 
