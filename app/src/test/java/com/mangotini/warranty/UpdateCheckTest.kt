@@ -40,7 +40,7 @@ class UpdateCheckTest {
         val current = UpdateCheck.parseReleasesJson("[${release("v1.0.0", "1.0.0", 1)}]")!!
         val sameVersionNewerBuild = UpdateCheck.parseReleasesJson("[${release("v1.0.0", "1.0.0", 2)}]")!!
         val newerVersion = UpdateCheck.parseReleasesJson("[${release("v1.1.0", "1.1.0", 1)}]")!!
-        val olderVersion = UpdateCheck.parseReleasesJson("[${release("v0.9.0", "0.9.0", 99)}]")
+        val olderVersion = UpdateCheck.parseReleasesJson("[${release("v0.9.0", "0.9.0", 99)}]")!!
         assertFalse(UpdateCheck.isNewer(current, "1.0.0", 1))
         assertTrue(UpdateCheck.isNewer(sameVersionNewerBuild, "1.0.0", 1))
         assertTrue(UpdateCheck.isNewer(newerVersion, "1.0.0", 1))
