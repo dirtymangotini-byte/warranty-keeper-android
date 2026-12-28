@@ -1,10 +1,12 @@
 name: Android APK
 
-# Push and pull requests run unit tests, lint and the emulator UI journey.
-# To publish, run this workflow manually with publish=true. It creates the version tag
-# v<version> if it does not exist, publishes the APK, and updates android-latest.
-# An existing version tag is never changed or overwritten. Bump versionName and
-# versionCode for every new release.
+# Push and pull requests run unit tests, lint, the debug and release APKs, and the
+# emulator UI journey. A green push to main publishes automatically:
+# - The workflow checks whether the version tag v<version> already exists.
+# - If the tag exists, nothing is published or changed.
+# - If the tag does not exist, it creates v<version> with both APKs and notes, then
+#   updates android-latest with the same two APKs.
+# A tag is never moved or overwritten. Bump versionName and versionCode for each release.
 
 on:
   push:
@@ -12,12 +14,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish the versioned release and update android-latest"
-        required: false
-        default: "false"
-        type: string
 
 permissions:
   contents: write
@@ -28,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    name: Unit tests, lint and debug APK
+    name: Unit tests, lint and APKs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,8 +38,8 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Unit tests, lint and build
-        run: gradle testDebugUnitTest lintDebug assembleDebug --no-daemon --console=plain
+      - name: Unit tests, lint, debug APK and signed release APK
+        run: gradle testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon --console=plain
 
       - name: Read app version
         id: version
@@ -55,15 +51,18 @@ jobs:
           echo "name=$version_name" >> "$GITHUB_OUTPUT"
           echo "code=$version_code" >> "$GITHUB_OUTPUT"
 
-      - name: Collect APK
+      - name: Collect APKs
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk "warranty-keeper-${{ steps.version.outputs.name }}-debug.apk"
-          ls -l "warranty-keeper-${{ steps.version.outputs.name }}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "warranty-keeper-${{ steps.version.outputs.name }}.apk"
+          ls -l "warranty-keeper-${{ steps.version.outputs.name }}-debug.apk" "warranty-keeper-${{ steps.version.outputs.name }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: warranty-keeper-apk
-          path: warranty-keeper-${{ steps.version.outputs.name }}-debug.apk
+          path: |
+            warranty-keeper-${{ steps.version.outputs.name }}-debug.apk
+            warranty-keeper-${{ steps.version.outputs.name }}.apk
           if-no-files-found: error
           retention-days: 90
 
@@ -110,7 +109,8 @@ jobs:
   publish:
     name: Publish release
     needs: [build, emulator]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == 'true'
+    # Only a green push (or manual run) on main can publish. Pull requests never publish.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,8 +154,8 @@ jobs:
           if ! grep -q "^## " release-notes.md; then
             printf '## %s\n\nA new version of Warranty Keeper is ready.\n' "$VERSION" >> release-notes.md
           fi
-          printf '\nAPK: warranty-keeper-%s-debug.apk (versionName %s, versionCode %s, build %s, commit %s).\n' \
-            "$VERSION" "$VERSION" "$VERSION_CODE" "$VERSION_CODE" "$GITHUB_SHA" >> release-notes.md
+          printf '\nAPKs: warranty-keeper-%s-debug.apk (debug APK for the in-app updater; versionName %s, versionCode %s, build %s) and warranty-keeper-%s.apk (signed release APK). Commit %s.\n' \
+            "$VERSION" "$VERSION" "$VERSION_CODE" "$VERSION_CODE" "$VERSION" "$GITHUB_SHA" >> release-notes.md
           cat release-notes.md
 
       # Never move or overwrite an existing version tag. A new version needs a bump of
@@ -163,14 +163,14 @@ jobs:
       - name: Check release tag
         id: check
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.name }}
         run: |
-          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v${VERSION}")" ]; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Tag v${VERSION} already exists. This version will not be published or changed again."
+            echo "Tag v${VERSION} already exists. Nothing will be published or changed."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Tag v${VERSION} does not exist. This run will publish it."
           fi
 
       - name: Publish versioned release
@@ -179,7 +179,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.name }}
         run: |
-          gh release create "v${VERSION}" "dist/warranty-keeper-${VERSION}-debug.apk" \
+          gh release create "v${VERSION}" \
+            "dist/warranty-keeper-${VERSION}-debug.apk" \
+            "dist/warranty-keeper-${VERSION}.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Warranty Keeper ${VERSION}" \
@@ -187,7 +189,7 @@ jobs:
             --notes-file release-notes.md
 
       # Older installs look at the android-latest page to catch up. It holds only the
-      # newest APK. The in-app updater reads the newest versioned release first.
+      # newest pair of APKs. The in-app updater reads the newest versioned release first.
       - name: Update android-latest release
         if: steps.check.outputs.exists != 'true'
         env:
@@ -198,17 +200,18 @@ jobs:
           cat > latest-notes.md <<EOF
           Version ${VERSION} · build ${VERSION_CODE}
 
-          This page points at the newest APK: Warranty Keeper ${VERSION}, build ${VERSION_CODE} (commit ${GITHUB_SHA}).
+          This page points at the newest APKs: Warranty Keeper ${VERSION}, build ${VERSION_CODE} (commit ${GITHUB_SHA}).
 
-          The APK file is named warranty-keeper-${VERSION}-debug.apk.
-          The versioned release for this build is tagged v${VERSION}.
+          The in-app updater APK is warranty-keeper-${VERSION}-debug.apk. The signed release APK is warranty-keeper-${VERSION}.apk. The versioned release for this build is tagged v${VERSION}.
           EOF
           if gh release view android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload android-latest "dist/warranty-keeper-${VERSION}-debug.apk" \
+            gh release upload android-latest \
+              "dist/warranty-keeper-${VERSION}-debug.apk" \
+              "dist/warranty-keeper-${VERSION}.apk" \
               --repo "$GITHUB_REPOSITORY" --clobber
-            # Keep exactly one APK asset on android-latest.
+            # Keep exactly the two APKs for this version on android-latest.
             for asset in $(gh release view android-latest --repo "$GITHUB_REPOSITORY" \
-              --json assets --jq '.assets[].name' | grep -v "^warranty-keeper-${VERSION}-debug.apk$" || true); do
+              --json assets --jq '.assets[].name' | grep -vE "^warranty-keeper-${VERSION}(-debug)?\.apk$" || true); do
               gh release delete-asset android-latest "$asset" --repo "$GITHUB_REPOSITORY" --yes
             done
             gh release edit android-latest \
@@ -216,7 +219,9 @@ jobs:
               --title "Warranty Keeper — Android APK" \
               --notes-file latest-notes.md
           else
-            gh release create android-latest "dist/warranty-keeper-${VERSION}-debug.apk" \
+            gh release create android-latest \
+              "dist/warranty-keeper-${VERSION}-debug.apk" \
+              "dist/warranty-keeper-${VERSION}.apk" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Warranty Keeper — Android APK" \

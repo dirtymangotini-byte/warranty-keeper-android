@@ -13,15 +13,15 @@ android {
         applicationId = "com.mangotini.warranty"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
 
-    // A fixed debug key, committed in the repo, so every sideloaded APK has the same
-    // signature and the in-app updater can install over the previous build. This is a
-    // debug key for sideloaded builds, not a Play Store upload key.
+    // One fixed key, committed in the repo, so the debug and release APKs have the same
+    // signature and the in-app updater can install over the previous sideloaded build.
+    // This is a project key for sideloaded builds, not a Play Store upload key.
     signingConfigs {
         getByName("debug") {
             storeFile = file("warranty-keeper-debug.keystore")
@@ -34,6 +34,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Signed with the same fixed project key as the debug build, so updates install
+            // over older builds and the release APK installs over the sideload build.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

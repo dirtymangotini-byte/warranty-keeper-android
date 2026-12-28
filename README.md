@@ -14,12 +14,12 @@ It is a standalone Android app for one person on their own phone. There are no a
 - **Reminders:** one per item, at 9am local time on end date minus the lead time. Pick 7, 14, 30 or 60 days in Settings (default 30). If the window has already started when you add an item, the reminder runs shortly after. Once sent, it never sends again, even if you edit the item.
 - **Backup:** export one zip with `backup.json`, settings and the photos. Import validates the whole zip first, then replaces current data after you confirm.
 - **About:** check GitHub Releases for a newer version, read its notes, download and install it. Read what's new offline from the bundled `CHANGELOG.md`.
-- **Not in 1.0.0:** no home screen widget.
+- **Not in this version:** no home screen widget.
 
 ## Design and build
 
 - Kotlin, Jetpack Compose, Material 3, Room and DataStore.
-- Package `com.mangotini.warranty`, version 1.0.0, build 1 (`versionCode` 1).
+- Package `com.mangotini.warranty`, version 1.0.1, build 2 (`versionCode` 2).
 - `minSdk` 26, `compileSdk` and `targetSdk` 36.
 - No Firebase.
 - GPL-3.0. See `LICENSE`.
@@ -46,27 +46,32 @@ The only network use is the update check:
 - It ignores `android-latest` when a versioned release exists. `android-latest` is a catch-up page that holds only the newest APK.
 - Before opening Android's installer, the downloaded APK is checked for the right package name, a version not lower than the installed one, and the same signing certificate.
 
-Every version gets one release tagged `v<version>` with its own APK. The tag is never moved. The APK is signed with the fixed debug key committed at `app/warranty-keeper-debug.keystore`. This is a key for sideloaded builds only, not a Play Store upload key. The same key must be used for every release so updates install over the old app.
+Every version gets one release tagged `v<version>` with two APKs:
+
+- `warranty-keeper-<version>-debug.apk` is the debug APK. The in-app updater offers this file, so it installs over the sideload build.
+- `warranty-keeper-<version>.apk` is the signed release APK, built from the `release` build type.
+
+Both APKs are signed with one fixed project key committed at `app/warranty-keeper-debug.keystore`. This is a key for sideloaded builds only, not a Play Store upload key. The same key is used for every release and for both build types, so updates install over the old app and the release APK installs over the debug APK. `android-latest` holds the same two APKs for the newest version. A version tag is never moved.
 
 ## Continuous integration
 
 `.github/workflows/android.yml` runs:
 
-1. **Build:** unit tests, Android lint and the debug APK.
+1. **Build:** unit tests, Android lint, the debug APK and the signed release APK.
 2. **Emulator UI journey:** Android API 36 on a Pixel 6 profile, running `connectedDebugAndroidTest`.
-3. **Publish release:** with `workflow_dispatch` and `publish` set to `true`. It checks the version tag does not exist, creates `v<version>` with the APK and notes, and updates `android-latest` with the newest APK.
+3. **Publish release:** runs by itself after a green push to `main`. It checks whether the tag `v<version>` exists. If the tag exists, it publishes nothing and changes nothing. If the tag does not exist, it creates `v<version>` with both APKs and the release notes, then updates `android-latest` with the same two APKs.
 
-To publish a new version, bump `versionName` and `versionCode` in `app/build.gradle.kts`, update `CHANGELOG.md`, push to `main`, wait for CI to pass, then run the **Android APK** workflow manually with `publish` set to `true`.
+To publish a new version, bump `versionName` and `versionCode` in `app/build.gradle.kts`, update `CHANGELOG.md`, and push to `main`. No manual step is needed. A later push with the same version runs the checks but publishes nothing.
 
 ## Build locally
 
 You need JDK 17, Gradle 8.11.1 and Android SDK platform 36 with build-tools 36.0.0.
 
 ```bash
-gradle testDebugUnitTest lintDebug assembleDebug
+gradle testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The signed release APK is at `app/build/outputs/apk/release/app-release.apk`. Both use the same fixed project key.
 
 ## Tests
 

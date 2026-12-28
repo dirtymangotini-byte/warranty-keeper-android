@@ -2,6 +2,17 @@
 
 Warranty Keeper changes, newest first.
 
+## 1.0.1 — 2026-12-28
+
+Releases now publish on their own, and each release includes a signed release APK as well as the debug APK.
+
+What changed:
+- A green push to main publishes the release automatically. The workflow checks for the version tag first. If the tag does not exist, it creates v<version> with both APKs and the release notes, then updates android-latest with the same two APKs.
+- A tag is never moved or overwritten. A later push without a version bump runs the tests and builds, but publishes nothing.
+- Each release now has two APKs: warranty-keeper-<version>-debug.apk for the in-app updater and warranty-keeper-<version>.apk as the signed release APK.
+- The release APK and the debug APK use the same fixed project key committed in the repo, so both install over the 1.0.0 sideload build and over each other.
+- The in-app updater keeps offering the debug APK, so it installs over the sideload build.
+
 ## 1.0.0 — 2026-12-28
 
 First release of Warranty Keeper, a receipt and warranty tracker for home appliances and gadgets.
